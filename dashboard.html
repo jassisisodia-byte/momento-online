@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><title>My Stories | Momento</title><meta name="description" content="Record, save, and revisit your family stories."/><link rel="stylesheet" href="assets/css/styles.css"/></head>
+<body><div id="site-header-mount"></div><main class="container account-page">
+  <header class="account-page-heading"><div><p class="profile-eyebrow">YOUR STORY LIBRARY</p><h1>My stories</h1><p>Capture a memory in your own words and voice. Your stories are private to your account.</p></div><a class="btn btn-outline" href="orders.html">View orders</a></header>
+  <section class="story-composer">
+    <div class="account-section-title"><div><h2 id="storyFormTitle">Add a story</h2><p>Write a memory, record your voice, or upload a recording.</p></div></div>
+    <form id="storyForm" enctype="multipart/form-data"><div class="form-group"><label for="storyPrompt">Story title or prompt</label><input id="storyPrompt" name="prompt_title" maxlength="255" required placeholder="A favorite childhood memory"/></div>
+      <div class="form-group"><label for="storyTranscript">Your story</label><textarea id="storyTranscript" name="transcript" rows="6" required placeholder="Write your memory here..."></textarea></div>
+      <div class="story-media-grid"><div class="form-group"><label for="storyAudio">Audio recording <span class="field-optional">Optional - up to 25 MB</span></label><input id="storyAudio" name="audio_file" type="file" accept="audio/*"/><div class="record-controls"><button type="button" class="btn btn-outline btn-sm" id="recordStart">Record audio</button><button type="button" class="btn btn-outline btn-sm" id="recordStop" disabled>Stop recording</button><span id="recordStatus" aria-live="polite"></span></div><audio id="audioPreview" controls hidden></audio></div>
+      <div class="form-group"><label for="storyPhoto">Photo <span class="field-optional">Optional - up to 10 MB</span></label><input id="storyPhoto" name="photo" type="file" accept="image/png,image/jpeg,image/webp"/></div></div>
+      <div class="story-form-actions"><p id="storyFeedback" role="status" aria-live="polite"></p><button id="saveStoryButton" type="submit" class="btn btn-primary">Save story</button><button id="cancelEditButton" type="button" class="btn btn-secondary" hidden>Cancel edit</button></div>
+    </form>
+  </section>
+  <section class="story-library"><div class="account-section-title"><div><h2>Saved stories</h2><p id="storyCount">Loading your stories...</p></div></div><div id="storyList" class="story-library-grid"></div></section>
+</main><div id="site-footer-mount"></div><script src="assets/js/layout.js"></script>
+<script>
+(function () {
+  const api = window.MOMENTO_API_BASE_URL || "http://127.0.0.1:8000/api";
+  const token = localStorage.getItem("momento_token");
+  const form = document.getElementById("storyForm");
+  const list = document.getElementById("storyList");
+  const feedback = document.getElementById("storyFeedback");
+  const saveButton = document.getElementById("saveStoryButton");
+  const audioInput = document.getElementById("storyAudio");
+  const audioPreview = document.getElementById("audioPreview");
+  let editingId = null, recordedBlob = null, recorder = null, chunks = [];
+  if (!token) { location.replace("login.html" + String.fromCharCode(63) + "next=dashboard.html"); return; }
+  function escapeHtml(value) { return String(value || "").replace(/[&<>"']/g, function (c) { return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]; }); }
+  function authHeaders() { return { Authorization: "Token " + token }; }
+  function apiError(data) { if (data.detail) return data.detail; if (data.message) return data.message; if (data.errors) return Object.values(data.errors).flat().join(" "); return "Something went wrong. Please try again."; }
+  async function loadStories() {
+    try {
+      const response = await fetch(api + "/stories/", { headers: authHeaders(), cache: "no-store" });
+      const stories = await response.json();
+      if (response.status === 401) { localStorage.removeItem("momento_token"); location.replace("login.html" + String.fromCharCode(63) + "next=dashboard.html"); return; }
+      if (!response.ok) throw new Error(apiError(stories));
+      document.getElementById("storyCount").textContent = stories.length + (stories.length === 1 ? " story saved" : " stories saved");
+      if (!stories.length) {
+        list.innerHTML = '<div class="empty-state"><span class="empty-state-mark">M</span><h3>Your story library is ready</h3><p>Add your first memory above. It will be saved privately to your Momento account.</p></div>';
+        return;
+      }
+      list.innerHTML = stories.map(function (story) {
+        let excerpt = story.transcript.slice(0, 260);
+        if (story.transcript.length > 260) excerpt += "...";
+        let media = "";
+        if (story.photo_url) media += '<img class="story-entry-photo" src="' + escapeHtml(story.photo_url) + '" alt="Story photo" loading="lazy">';
+        if (story.audio_url) media += '<audio controls preload="none" src="' + escapeHtml(story.audio_url) + '"></audio>';
+        return '<article class="story-entry-card"><div class="story-entry-top"><div><p class="story-entry-date">' + new Date(story.created_at).toLocaleDateString() + '</p><h3>' + escapeHtml(story.prompt_title) + '</h3></div><span class="story-qr-label">QR ' + escapeHtml(story.qr_slug.slice(0, 8)) + '</span></div><p class="story-excerpt">' + escapeHtml(excerpt) + '</p>' + media + '<div class="story-entry-actions"><button type="button" class="btn btn-outline btn-sm" data-edit="' + story.id + '">Edit</button><button type="button" class="story-delete-button" data-delete="' + story.id + '">Delete</button></div></article>';
+      }).join("");
+      list.querySelectorAll("[data-edit]").forEach(function (button) { button.addEventListener("click", function () { editStory(stories.find(function (story) { return story.id === Number(button.dataset.edit); })); }); });
+      list.querySelectorAll("[data-delete]").forEach(function (button) { button.addEventListener("click", function () { deleteStory(button.dataset.delete); }); });
+    } catch (error) { document.getElementById("storyCount").textContent = "Could not load stories"; list.innerHTML = '<p class="inline-error">' + escapeHtml(error.message) + '</p>'; }
+  }
+  function editStory(story) {
+    if (!story) return;
+    editingId = story.id;
+    document.getElementById("storyPrompt").value = story.prompt_title;
+    document.getElementById("storyTranscript").value = story.transcript;
+    document.getElementById("storyFormTitle").textContent = "Edit your story";
+    saveButton.textContent = "Save changes";
+    document.getElementById("cancelEditButton").hidden = false;
+    document.getElementById("storyPrompt").focus();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  async function deleteStory(id) {
+    if (!confirm("Delete this story and its uploaded files? This cannot be undone.")) return;
+    try { const response = await fetch(api + "/stories/" + id + "/", { method: "DELETE", headers: authHeaders() }); if (!response.ok) throw new Error("Could not delete this story."); await loadStories(); }
+    catch (error) { feedback.textContent = error.message; feedback.setAttribute("role", "alert"); }
+  }
+  function resetForm() {
+    form.reset(); editingId = null; recordedBlob = null; audioPreview.hidden = true; audioPreview.removeAttribute("src");
+    document.getElementById("storyFormTitle").textContent = "Add a story";
+    saveButton.textContent = "Save story";
+    document.getElementById("cancelEditButton").hidden = true;
+  }
+  document.getElementById("cancelEditButton").addEventListener("click", resetForm);
+  form.addEventListener("submit", async function (event) {
+    event.preventDefault(); feedback.textContent = ""; feedback.setAttribute("role", "status"); saveButton.disabled = true; saveButton.textContent = "Saving...";
+    const body = new FormData(); body.append("prompt_title", document.getElementById("storyPrompt").value.trim()); body.append("transcript", document.getElementById("storyTranscript").value.trim());
+    if (audioInput.files[0]) body.append("audio_file", audioInput.files[0]); else if (recordedBlob) body.append("audio_file", recordedBlob, "momento-recording.webm");
+    const photo = document.getElementById("storyPhoto").files[0]; if (photo) body.append("photo", photo);
+    let url = api + "/stories/", method = "POST"; if (editingId) { url += editingId + "/"; method = "PATCH"; }
+    try {
+      const response = await fetch(url, { method: method, headers: authHeaders(), body: body });
+      let result = {}; if (response.status !== 204) result = await response.json();
+      if (!response.ok) throw new Error(apiError(result));
+      resetForm(); feedback.textContent = "Your story has been saved."; await loadStories();
+    } catch (error) { feedback.textContent = error.message; feedback.setAttribute("role", "alert"); }
+    finally { saveButton.disabled = false; saveButton.textContent = editingId ? "Save changes" : "Save story"; }
+  });
+  document.getElementById("recordStart").addEventListener("click", async function () {
+    try {
+      if (!navigator.mediaDevices || !window.MediaRecorder) throw new Error("Audio recording is not supported in this browser.");
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true }); recorder = new MediaRecorder(stream); chunks = [];
+      recorder.ondataavailable = function (event) { if (event.data.size) chunks.push(event.data); };
+      recorder.onstop = function () { recordedBlob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" }); audioPreview.src = URL.createObjectURL(recordedBlob); audioPreview.hidden = false; stream.getTracks().forEach(function (track) { track.stop(); }); document.getElementById("recordStatus").textContent = "Recording ready to save"; };
+      recorder.start(); document.getElementById("recordStart").disabled = true; document.getElementById("recordStop").disabled = false; document.getElementById("recordStatus").textContent = "Recording...";
+    } catch (error) { document.getElementById("recordStatus").textContent = error.message || "Allow microphone access to record audio."; }
+  });
+  document.getElementById("recordStop").addEventListener("click", function () { if (recorder && recorder.state !== "inactive") { recorder.stop(); document.getElementById("recordStart").disabled = false; document.getElementById("recordStop").disabled = true; } });
+  loadStories();
+})();
+</script></body></html>

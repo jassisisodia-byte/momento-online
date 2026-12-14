@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><title>My Orders | Momento</title><link rel="stylesheet" href="assets/css/styles.css"/></head>
+<body><div id="site-header-mount"></div><main class="container account-page"><header class="account-page-heading"><div><p class="profile-eyebrow">MOMENTO ORDERS</p><h1>Order history</h1><p>Track the status of your keepsakes and review saved order details.</p></div><a class="btn btn-outline" href="life-story-book.html">Continue shopping</a></header><div id="orderNotice" class="order-notice" hidden>Your order has been saved. No payment was collected because checkout payments are not connected yet.</div><div id="orderList" class="order-list"><p>Loading your orders...</p></div></main><div id="site-footer-mount"></div><script src="assets/js/layout.js"></script><script>
+(function () {
+  const api = window.MOMENTO_API_BASE_URL || "http://127.0.0.1:8000/api";
+  const token = localStorage.getItem("momento_token");
+  const list = document.getElementById("orderList");
+  if (new URLSearchParams(location.search).has("new")) document.getElementById("orderNotice").hidden = false;
+  if (!token) { location.replace("login.html" + String.fromCharCode(63) + "next=orders.html"); return; }
+  function escapeHtml(value) { return String(value || "").replace(/[&<>"']/g, function (c) { return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]; }); }
+  function prettyStatus(value) { return String(value || "").replaceAll("_", " "); }
+  fetch(api + "/orders/", { headers: { Authorization: "Token " + token }, cache: "no-store" }).then(async function (response) {
+    const orders = await response.json(); if (!response.ok) throw new Error(orders.detail || "Could not load your orders.");
+    if (!orders.length) { list.innerHTML = '<div class="empty-state"><span class="empty-state-mark">M</span><h2>No orders yet</h2><p>Your keepsake orders will appear here.</p><a class="btn btn-primary" href="life-story-book.html">Explore the collection</a></div>'; return; }
+    list.innerHTML = orders.map(function (order) {
+      const items = order.items.map(function (item) { const line = Number(item.price) * Number(item.qty); return '<li><span>' + escapeHtml(item.title) + ' x ' + Number(item.qty) + '</span><span>$' + line.toFixed(2) + '</span></li>'; }).join("");
+      let payment = escapeHtml(order.payment_status);
+      let notice = "";
+      if (order.payment_status === "not_configured") { payment = "Not connected yet"; notice = '<p class="field-help">This order is saved but has not been charged. Payment will be enabled when a provider is configured.</p>'; }
+      return '<article class="order-card"><div class="order-card-header"><div><p class="story-entry-date">ORDER #' + Number(order.id) + ' - ' + new Date(order.created_at).toLocaleDateString() + '</p><h2>' + escapeHtml(prettyStatus(order.status)) + '</h2></div><strong class="order-total">$' + Number(order.total_amount).toFixed(2) + '</strong></div><ul class="order-items">' + items + '</ul><div class="order-status-row"><span>Fulfillment: <strong>' + escapeHtml(prettyStatus(order.status)) + '</strong></span><span>Payment: <strong>' + payment + '</strong></span></div>' + notice + '</article>';
+    }).join("");
+  }).catch(function (error) { list.textContent = error.message; });
+})();
+</script></body></html>

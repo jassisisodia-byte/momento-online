@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Your Profile | Momento</title>
+  <meta name="description" content="Manage your Momento account and delivery details." />
+  <link rel="stylesheet" href="assets/css/styles.css" />
+</head>
+<body>
+  <div id="site-header-mount"></div>
+  <main class="container profile-page">
+    <section class="profile-card">
+      <div class="profile-heading">
+        <div>
+          <p class="profile-eyebrow">YOUR MOMENTO ACCOUNT</p>
+          <h1>Your profile</h1>
+          <p class="profile-intro">Keep your contact and delivery details up to date for your keepsakes.</p>
+        </div>
+        <img id="profileAvatarPreview" class="profile-avatar" src="assets/images/default-avatar.svg" alt="Your profile photo" />
+      </div>
+      <form id="profileForm" enctype="multipart/form-data">
+        <div class="profile-form-grid">
+          <div class="form-group profile-span-two">
+            <label for="profileName">Full name</label>
+            <input id="profileName" name="name" type="text" autocomplete="name" maxlength="150" required />
+          </div>
+          <div class="form-group profile-span-two">
+            <label for="profileEmail">Email address</label>
+            <input id="profileEmail" type="email" autocomplete="email" readonly />
+            <small class="field-help">Your sign-in email cannot be changed here.</small>
+          </div>
+          <div class="form-group">
+            <label for="profilePhone">Phone number</label>
+            <input id="profilePhone" name="phone_number" type="tel" autocomplete="tel" maxlength="32" />
+          </div>
+          <div class="form-group">
+            <label for="profileCountry">Country</label>
+            <input id="profileCountry" name="country" type="text" autocomplete="country-name" maxlength="120" />
+          </div>
+          <div class="form-group profile-span-two">
+            <label for="profileAddress1">Address line 1</label>
+            <input id="profileAddress1" name="address_line_1" type="text" autocomplete="address-line1" maxlength="255" />
+          </div>
+          <div class="form-group profile-span-two">
+            <label for="profileAddress2">Address line 2 <span class="field-optional">Optional</span></label>
+            <input id="profileAddress2" name="address_line_2" type="text" autocomplete="address-line2" maxlength="255" />
+          </div>
+          <div class="form-group">
+            <label for="profileCity">City</label>
+            <input id="profileCity" name="city" type="text" autocomplete="address-level2" maxlength="120" />
+          </div>
+          <div class="form-group">
+            <label for="profileRegion">State or region</label>
+            <input id="profileRegion" name="state_region" type="text" autocomplete="address-level1" maxlength="120" />
+          </div>
+          <div class="form-group">
+            <label for="profilePostal">Postal code</label>
+            <input id="profilePostal" name="postal_code" type="text" autocomplete="postal-code" maxlength="24" />
+          </div>
+          <div class="form-group profile-span-two">
+            <label for="profileAvatar">Profile photo <span class="field-optional">Optional - up to 5 MB</span></label>
+            <input id="profileAvatar" name="avatar" type="file" accept="image/png,image/jpeg,image/webp" />
+          </div>
+        </div>
+        <div class="profile-form-footer">
+          <p id="profileFeedback" role="status" aria-live="polite"></p>
+          <button id="saveProfileButton" type="submit" class="btn btn-primary">Save profile</button>
+        </div>
+      </form>
+    </section>
+    <section class="privacy-tools-card">
+      <div class="account-section-title"><div><h2>Your account data</h2><p>Download a copy of your information or permanently delete your Momento account.</p></div></div>
+      <button type="button" id="exportDataButton" class="btn btn-outline">Download my data</button>
+      <details class="danger-zone"><summary>Delete my account</summary><p>This permanently removes your profile, stories, and uploaded media. Order records are retained for store operations with your personal details removed.</p><form id="deleteAccountForm"><div class="form-group"><label for="deletePassword">Confirm with your current password</label><input id="deletePassword" type="password" autocomplete="current-password" required/></div><button type="submit" class="btn btn-danger">Permanently delete account</button><p id="deleteFeedback" role="status" aria-live="polite"></p></form></details>
+    </section>
+  </main>
+  <div id="site-footer-mount"></div>
+  <script src="assets/js/layout.js"></script>
+  <script>
+    (function () {
+      const api = window.MOMENTO_API_BASE_URL || "http://127.0.0.1:8000/api";
+      const token = localStorage.getItem("momento_token");
+      const form = document.getElementById("profileForm");
+      const feedback = document.getElementById("profileFeedback");
+      const saveButton = document.getElementById("saveProfileButton");
+      const preview = document.getElementById("profileAvatarPreview");
+      if (!token) { window.location.replace("login.html?next=profile.html"); return; }
+      function showError(message) { feedback.textContent = message; feedback.setAttribute("role", "alert"); }
+      function showUser(user) {
+        document.getElementById("profileName").value = user.name || "";
+        document.getElementById("profileEmail").value = user.email || "";
+        document.getElementById("profilePhone").value = user.phone_number || "";
+        document.getElementById("profileCountry").value = user.country || "";
+        document.getElementById("profileAddress1").value = user.address_line_1 || "";
+        document.getElementById("profileAddress2").value = user.address_line_2 || "";
+        document.getElementById("profileCity").value = user.city || "";
+        document.getElementById("profileRegion").value = user.state_region || "";
+        document.getElementById("profilePostal").value = user.postal_code || "";
+        preview.src = user.avatar_url || "assets/images/default-avatar.svg";
+        localStorage.setItem("momento_user", JSON.stringify(user));
+      }
+      async function loadProfile() {
+        try {
+          const response = await fetch(`${api}/auth/profile/`, { headers: { Authorization: `Token ${token}` }, cache: "no-store" });
+          const result = await response.json();
+          if (response.status === 401) { localStorage.removeItem("momento_token"); localStorage.removeItem("momento_user"); window.location.replace("login.html?next=profile.html"); return; }
+          if (!response.ok) throw new Error(result.detail || "We could not load your profile.");
+          showUser(result.user);
+        } catch (error) { showError(error.message || "Unable to connect to Momento."); }
+      }
+      document.getElementById("profileAvatar").addEventListener("change", function () {
+        const file = this.files && this.files[0];
+        if (file) preview.src = URL.createObjectURL(file);
+      });
+      form.addEventListener("submit", async function (event) {
+        event.preventDefault(); feedback.textContent = ""; feedback.setAttribute("role", "status");
+        saveButton.disabled = true; saveButton.textContent = "Saving...";
+        const data = new FormData(form);
+        if (!document.getElementById("profileAvatar").files.length) data.delete("avatar");
+        try {
+          const response = await fetch(`${api}/auth/profile/`, { method: "PATCH", headers: { Authorization: `Token ${token}` }, body: data });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.errors ? Object.values(result.errors).flat().join(" ") : (result.detail || "We could not save your profile."));
+          showUser(result.user); feedback.textContent = "Your profile has been saved.";
+        } catch (error) { showError(error.message || "Unable to save your profile."); }
+        finally { saveButton.disabled = false; saveButton.textContent = "Save profile"; }
+      });
+      document.getElementById("exportDataButton").addEventListener("click", async function () {
+        this.disabled = true; this.textContent = "Preparing export...";
+        try {
+          const response = await fetch(`${api}/auth/data-export/`, { headers: { Authorization: `Token ${token}` }, cache: "no-store" });
+          if (!response.ok) throw new Error("We couldn?t prepare your data export.");
+          const blob = await response.blob(), link = document.createElement("a");
+          link.href = URL.createObjectURL(blob); link.download = "momento-account-export.json"; link.click(); URL.revokeObjectURL(link.href);
+        } catch (error) { showError(error.message); }
+        finally { this.disabled = false; this.textContent = "Download my data"; }
+      });
+      document.getElementById("deleteAccountForm").addEventListener("submit", async function (event) {
+        event.preventDefault();
+        if (!confirm("Permanently delete your account, stories, and uploaded media?")) return;
+        const button = this.querySelector("button[type=submit]"), status = document.getElementById("deleteFeedback");
+        button.disabled = true; button.textContent = "Deleting..."; status.textContent = "";
+        try {
+          const response = await fetch(`${api}/auth/account/`, { method: "DELETE", headers: { Authorization: `Token ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ password: document.getElementById("deletePassword").value }) });
+          const result = await response.json(); if (!response.ok) throw new Error(result.message || result.detail || "Account deletion failed.");
+          localStorage.removeItem("momento_token"); localStorage.removeItem("momento_user"); localStorage.removeItem("momento_cart");
+          location.replace("index.html");
+        } catch (error) { status.textContent = error.message; status.setAttribute("role", "alert"); button.disabled = false; button.textContent = "Permanently delete account"; }
+      });
+      loadProfile();
+    })();
+  </script>
+</body>
+</html>

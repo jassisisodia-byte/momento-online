@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><title>Checkout | Momento</title><link rel="stylesheet" href="assets/css/styles.css"/></head>
+<body><div id="site-header-mount"></div><main class="container account-page checkout-page"><header class="account-page-heading"><div><p class="profile-eyebrow">YOUR MOMENTO BAG</p><h1>Review your order</h1><p>Confirm your keepsakes and delivery details.</p></div><a href="orders.html" class="btn btn-outline">Order history</a></header>
+<div class="checkout-grid"><section class="checkout-panel"><h2>Items</h2><div id="checkoutItems"></div><div class="checkout-total"><span>Order total</span><strong id="checkoutTotal">$0.00</strong></div></section><section class="checkout-panel"><h2>Delivery details</h2><div id="checkoutAddress" class="checkout-address">Loading your saved address...</div><a href="profile.html" class="text-action">Edit delivery address</a><div class="payment-notice"><strong>Payment setup is pending</strong><p>You can save this order now. No payment will be collected until a payment provider is connected.</p></div><p id="checkoutFeedback" role="status" aria-live="polite"></p><button id="placeOrderButton" class="btn btn-primary" style="width:100%">Save order</button></section></div></main><div id="site-footer-mount"></div><script src="assets/js/layout.js"></script>
+<script>
+(function () {
+  const api = window.MOMENTO_API_BASE_URL || "http://127.0.0.1:8000/api";
+  const token = localStorage.getItem("momento_token");
+  const cart = JSON.parse(localStorage.getItem("momento_cart") || "[]");
+  const button = document.getElementById("placeOrderButton");
+  const feedback = document.getElementById("checkoutFeedback");
+  if (!token) { location.replace("login.html" + String.fromCharCode(63) + "next=checkout.html"); return; }
+  function escapeHtml(value) { return String(value || "").replace(/[&<>"']/g, function (c) { return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]; }); }
+  if (!cart.length) { document.getElementById("checkoutItems").textContent = "Your shopping bag is empty."; button.disabled = true; }
+  else {
+    let total = 0;
+    document.getElementById("checkoutItems").innerHTML = cart.map(function (item) { const line = Number(item.price || 0) * Number(item.qty || 0); total += line; return '<div class="checkout-item"><span>' + escapeHtml(item.title) + ' <small>x ' + Number(item.qty) + '</small></span><strong>$' + line.toFixed(2) + '</strong></div>'; }).join("");
+    document.getElementById("checkoutTotal").textContent = "$" + total.toFixed(2);
+  }
+  async function loadAddress() {
+    try {
+      const response = await fetch(api + "/auth/profile/", { headers: { Authorization: "Token " + token }, cache: "no-store" });
+      const result = await response.json(); if (!response.ok) throw new Error(result.detail || "Could not load your delivery details.");
+      const user = result.user, parts = [user.name, user.address_line_1, user.address_line_2, [user.city, user.state_region, user.postal_code].filter(Boolean).join(", "), user.country].filter(Boolean), target = document.getElementById("checkoutAddress");
+      if (parts.length) target.innerHTML = parts.map(escapeHtml).join("<br>"); else target.textContent = "Add a delivery address in your profile before continuing.";
+      if (!user.address_line_1 || !user.city || !user.country) button.disabled = true;
+    } catch (error) { document.getElementById("checkoutAddress").textContent = error.message; button.disabled = true; }
+  }
+  button.addEventListener("click", async function () {
+    button.disabled = true; button.textContent = "Saving order..."; feedback.textContent = "";
+    try {
+      const response = await fetch(api + "/orders/create/", { method: "POST", headers: { Authorization: "Token " + token, "Content-Type": "application/json" }, body: JSON.stringify({ items: cart, promo_code: localStorage.getItem("momento_promo_code") || "" }) });
+      const result = await response.json(); if (!response.ok) throw new Error(result.message || result.detail || "Could not save your order.");
+      localStorage.removeItem("momento_cart"); location.href = "orders.html" + String.fromCharCode(63) + "new=" + result.order_id;
+    } catch (error) { feedback.textContent = error.message; feedback.setAttribute("role", "alert"); button.disabled = false; button.textContent = "Save order"; }
+  });
+  loadAddress();
+})();
+</script></body></html>

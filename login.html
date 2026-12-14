@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Log In | Momento</title>
+  <meta name="description" content="Sign in to manage your Momento keepsake book." />
+  <link rel="stylesheet" href="assets/css/styles.css" />
+</head>
+<body>
+  <div id="site-header-mount"></div>
+
+  <main>
+
+    <section class="container">
+      <div class="auth-wrapper">
+        <h1>Welcome back</h1>
+        <p style="color:var(--text-muted);margin-bottom:24px;">Sign in to your Momento storyteller or family dashboard.</p>
+        <form id="momentoLoginForm">
+          <div class="form-group register-only" hidden>
+            <label for="loginName">Full name</label>
+            <input type="text" id="loginName" autocomplete="name" placeholder="e.g. Aarav Sharma" />
+          </div>
+          <div class="form-group">
+            <label for="loginEmail">Email Address</label>
+            <input type="email" id="loginEmail" autocomplete="email" placeholder="you@example.com" required />
+          </div>
+          <div class="form-group">
+            <label for="loginPassword">Password</label>
+            <input type="password" id="loginPassword" autocomplete="current-password" placeholder="Enter your password" required />
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">Log in</button>
+          <button type="button" id="momentoRegisterButton" class="btn btn-secondary" style="width:100%;margin-top:10px;">Create account</button>
+          <p id="authFormFeedback" role="status" aria-live="polite" style="margin-top:12px;"></p>
+          <button type="button" id="resendVerificationButton" class="text-action" hidden>Resend verification email</button>
+          <p class="auth-secondary-link"><a href="password-reset.html">Forgot your password?</a></p>
+        </form>
+        <p style="font-size:0.85rem;color:var(--text-muted);margin-top:18px;text-align:center;">
+          Storyteller answering a prompt? No password needed &mdash; simply use your weekly email link.
+        </p>
+      </div>
+    </section>
+    <script>
+      (function () {
+        const form = document.getElementById("momentoLoginForm");
+        const button = form.querySelector('button[type="submit"]');
+        const registerButton = document.getElementById("momentoRegisterButton");
+        const feedback = document.getElementById("authFormFeedback");
+        const resendButton = document.getElementById("resendVerificationButton");
+        let registering = false;
+        registerButton.addEventListener("click", () => {
+          registering = !registering;
+          document.getElementById("loginName").required = registering;
+          document.querySelector(".register-only").hidden = !registering;
+          document.getElementById("loginPassword").autocomplete = registering ? "new-password" : "current-password";
+          button.textContent = registering ? "Create account" : "Log in";
+          registerButton.textContent = registering ? "Back to log in" : "Create account";
+          feedback.textContent = registering ? "Choose a strong password. We?ll email a verification link before your first sign-in." : "";
+          resendButton.hidden = true;
+        });
+        resendButton.addEventListener("click", async () => {
+          resendButton.disabled = true;
+          try {
+            const api = window.MOMENTO_API_BASE_URL || "http://127.0.0.1:8000/api";
+            const response = await fetch(`${api}/auth/verify-email/resend/`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: document.getElementById("loginEmail").value.trim() }) });
+            const result = await response.json(); feedback.textContent = result.message || "If needed, a new verification email has been sent.";
+          } catch (_) { feedback.textContent = "Unable to request an email right now. Please try again."; }
+          finally { resendButton.disabled = false; }
+        });
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          button.disabled = true; const label = button.textContent; button.textContent = registering ? "Creating account..." : "Signing in...";
+          feedback.textContent = ""; feedback.setAttribute("role", "status");
+          const payload = { email: document.getElementById("loginEmail").value.trim(), password: document.getElementById("loginPassword").value };
+          if (registering) payload.name = document.getElementById("loginName").value.trim();
+          try {
+            const api = window.MOMENTO_API_BASE_URL || "http://127.0.0.1:8000/api";
+            const response = await fetch(`${api}/auth/${registering ? "register" : "login"}/`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+            const result = await response.json();
+            if (!response.ok) {
+              if (response.status === 403 && result.message && result.message.includes("verify")) resendButton.hidden = false;
+              throw new Error(result.message || "Authentication failed.");
+            }
+            if (result.requires_verification) {
+              feedback.textContent = result.message;
+              resendButton.hidden = false;
+              return;
+            }
+            localStorage.setItem("momento_token", result.token);
+            localStorage.setItem("momento_user", JSON.stringify(result.user));
+            const next = new URLSearchParams(window.location.search).get("next");
+            window.location.href = ["profile.html", "checkout.html", "dashboard.html", "orders.html"].includes(next) ? next : "index.html";
+          } catch (error) { feedback.textContent = error.message || "Unable to reach Momento. Please try again."; feedback.setAttribute("role", "alert"); }
+          finally { button.disabled = false; button.textContent = label; }
+        });
+      })();
+    </script>
+
+  </main>
+
+  <div id="site-footer-mount"></div>
+  <script src="assets/js/layout.js"></script>
+</body>
+</html>
