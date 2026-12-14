@@ -1,0 +1,26 @@
+{% extends "admin/base.html" %}
+{% load static %}
+{% block title %}{{ title }} | Momento Studio Admin{% endblock %}
+{% block branding %}<div id="site-name"><a href="{% url 'admin:index' %}"><span class="momento-admin-mark">M</span><span>Momento <small>STUDIO ADMIN</small></span></a></div>{% endblock %}
+{% block nav-global %}{% if user.is_superuser %}<a class="developer-panel-link" href="{% url 'developer-settings' %}">Developer settings</a>{% endif %}{% endblock %}
+{% block extrastyle %}{{ block.super }}<style>
+:root{--mom-forest:#1c352d;--mom-burgundy:#8b2635;--mom-cream:#faf8f5;--mom-ink:#202923}
+body{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--mom-ink)}
+#header{background:var(--mom-forest);color:#fff;padding:14px 28px;box-shadow:0 3px 14px #1427212b}
+#branding{display:flex;align-items:center;min-height:42px}#site-name{margin:0;font-size:20px;font-weight:650;letter-spacing:.01em}
+#site-name a{display:flex;align-items:center;gap:11px;color:#fff}#site-name small{display:block;margin-top:2px;font-size:9px;letter-spacing:.2em;color:#d7c8b1}
+.momento-admin-mark{display:grid;place-items:center;width:36px;height:36px;border:1px solid #ffffff70;border-radius:10px;color:#fff;font-family:Georgia,serif;font-size:24px}
+#user-tools{font-size:12px;letter-spacing:.01em}#user-tools a{border-bottom:1px solid #ffffff70}.developer-panel-link{display:inline-block;margin-left:24px;padding:8px 12px;border:1px solid #ffffff55;border-radius:5px;color:#fff!important;font-size:12px}.developer-panel-link:hover{background:#ffffff18}
+div.breadcrumbs{background:#f0ebe4;color:#4c5b53;padding:12px 28px;border-bottom:1px solid #e2dcd3}
+div.breadcrumbs a{color:var(--mom-forest)}#content{padding:28px;max-width:1500px}#content h1{font-size:27px;font-weight:650;color:var(--mom-forest);margin-bottom:22px}
+.module h2,.module caption,.inline-group h2{background:var(--mom-forest);font-weight:600;letter-spacing:.01em}
+.module{border:1px solid #e5e0d8;border-radius:9px;overflow:hidden;box-shadow:0 3px 12px #1c352d0b}
+#content-main .module table{width:100%}table thead th{background:#f4f0ea}#changelist-filter h2{background:var(--mom-forest)}
+.button, input[type=submit], input[type=button], .submit-row input, a.button{background:var(--mom-forest);border-radius:5px;padding:9px 14px}
+.button:hover, input[type=submit]:hover, input[type=button]:hover, .submit-row input:hover{background:#142721}
+.object-tools a:link,.object-tools a:visited{background:var(--mom-burgundy);border-radius:5px}
+a:link,a:visited{color:#31574a}a:hover{color:var(--mom-burgundy)}
+#footer{padding:18px 28px;color:#69756f}
+@media(max-width:767px){#header{padding:12px 16px}#content{padding:20px 14px}div.breadcrumbs{padding:10px 16px}#user-tools{font-size:10px}}
+</style>{% endblock %}
+{% block footer %}<div id="footer">Momento Keepsakes ? Private family stories, thoughtfully cared for.</div>{% endblock %}
