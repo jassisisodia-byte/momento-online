@@ -10,7 +10,8 @@
   // After deploying the Django API, put its URL here (for example:
   // https://momento-api.onrender.com/api). Local and LAN development keep
   // using port 8000 until this is set.
-  const DEPLOYED_API_BASE_URL = "";
+  
+  const DEPLOYED_API_BASE_URL = "https://momento-api-tyfh.onrender.com/api";
   const API_BASE_URL = window.MOMENTO_API_BASE_URL || DEPLOYED_API_BASE_URL || `${window.location.protocol}//${defaultApiHost}:8000/api`;
   window.MOMENTO_API_BASE_URL = API_BASE_URL;
   window.MOMENTO_API_BASE_URL_VALUE = API_BASE_URL;
