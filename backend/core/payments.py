@@ -7,6 +7,7 @@ import time
 from decimal import Decimal
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 
 from django.conf import settings
 from django.db import transaction
@@ -26,14 +27,24 @@ def _minor(amount):
     return int((Decimal(amount) * 100).quantize(Decimal("1")))
 
 
-def _request(url, data, headers=None, basic_auth=None):
-    body = urlencode(data).encode() if isinstance(data, dict) else json.dumps(data).encode()
-    request = Request(url, data=body, headers={"Content-Type": "application/x-www-form-urlencoded" if isinstance(data, dict) else "application/json", **(headers or {})})
+def _request(url, data, headers=None, basic_auth=None, form_encoded=False):
+    body = urlencode(data).encode() if form_encoded else json.dumps(data).encode()
+    content_type = "application/x-www-form-urlencoded" if form_encoded else "application/json"
+    request = Request(url, data=body, headers={"Content-Type": content_type, **(headers or {})})
     if basic_auth:
         import base64
         request.add_header("Authorization", "Basic " + base64.b64encode((basic_auth[0] + ":" + basic_auth[1]).encode()).decode())
-    with urlopen(request, timeout=20) as response:
-        return json.loads(response.read().decode())
+    try:
+        with urlopen(request, timeout=20) as response:
+            return json.loads(response.read().decode())
+    except HTTPError as error:
+        response_body = error.read().decode("utf-8", errors="replace")
+        try:
+            error_data = json.loads(response_body).get("error", {})
+            reason = error_data.get("description") or error_data.get("reason") or error_data.get("code")
+        except (AttributeError, json.JSONDecodeError):
+            reason = ""
+        raise RuntimeError(f"Payment provider returned HTTP {error.code}" + (f": {reason}" if reason else "")) from error
 
 
 def _get(url, headers=None):
@@ -72,7 +83,7 @@ def create_payment(request, order_id):
             if not secret: raise ValueError("Stripe secret is missing.")
             attempt = PaymentAttempt.objects.create(order=order, provider=provider, amount_minor=amount, currency=order.currency)
             data = {"mode": "payment", "success_url": f"{frontend}/orders.html?payment=success&order_id={order.pk}&session_id={{CHECKOUT_SESSION_ID}}", "cancel_url": f"{frontend}/checkout.html?payment=cancelled", "client_reference_id": str(order.pk), "customer_email": order.customer_email, "metadata[order_id]": str(order.pk), "line_items[0][price_data][currency]": currency, "line_items[0][price_data][unit_amount]": str(amount), "line_items[0][price_data][product_data][name]": f"Momento order #{order.pk}", "line_items[0][quantity]": "1"}
-            result = _request("https://api.stripe.com/v1/checkout/sessions", data, headers={"Authorization": "Bearer " + secret})
+            result = _request("https://api.stripe.com/v1/checkout/sessions", data, headers={"Authorization": "Bearer " + secret}, form_encoded=True)
             attempt.provider_order_id = result["id"]; attempt.save(update_fields=["provider_order_id", "updated_at"])
             order.payment_status = "awaiting_payment"; order.save(update_fields=["payment_status"])
             return Response({"provider": provider, "checkout_url": result["url"], "session_id": result["id"], "mode": config.payment_mode})
