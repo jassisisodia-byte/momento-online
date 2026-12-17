@@ -1,6 +1,7 @@
 import json
 import logging
 import mimetypes
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.tokens import default_token_generator
@@ -18,7 +19,7 @@ from rest_framework.decorators import api_view, permission_classes, throttle_cla
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
-from .models import ContactMessage, NewsletterSubscriber, Order, StoryEntry, UserProfile
+from .models import ContactMessage, NewsletterSubscriber, Order, StoryEntry, UserProfile, DeveloperSettings, Product
 from .serializers import StoryEntrySerializer, UserProfileSerializer
 from .emails import send_password_reset, send_verification
 
@@ -54,6 +55,12 @@ def api_index(request):
         "delete_account": "/api/auth/account/",
         "stories": "/api/stories/",
         "orders": "/api/orders/",
+        "store_config": "/api/store/config/",
+        "create_payment": "/api/orders/<order_id>/payment/",
+        "verify_razorpay_payment": "/api/orders/<order_id>/payment/verify/",
+        "confirm_stripe_payment": "/api/payments/stripe/confirm/",
+        "razorpay_webhook": "/api/payments/webhooks/razorpay/",
+        "stripe_webhook": "/api/payments/webhooks/stripe/",
     })
 
 def profile(user, request=None):
@@ -363,13 +370,18 @@ def story_media(request, pk, kind):
     return response
 
 
-PRODUCT_PRICES = {
-    "The Life Story Book (Hardcover + 1 Yr)": Decimal("84.00"),
-    "The Baby Book of Firsts": Decimal("84.00"),
-    "Baby First Christmas Ornament": Decimal("29.00"),
-    "First Christmas Married Ornament": Decimal("29.00"),
-    "Family Travel Ornament": Decimal("29.00"),
-}
+@api_view(["GET"])
+@permission_classes([permissions.AllowAny])
+def store_config(request):
+    config = DeveloperSettings.current()
+    products = list(Product.objects.filter(is_active=True).values("id", "name", "slug", "category", "description", "price", "image_url", "is_featured", "sort_order"))
+    prices = {item["name"]: str(item["price"]) for item in products}
+    gateways = []
+    if config.razorpay_enabled and config.razorpay_key_id and config.razorpay_secret_encrypted:
+        gateways.append({"id": "razorpay", "name": "Razorpay", "key_id": config.razorpay_key_id})
+    if config.stripe_enabled and config.stripe_publishable_key and config.stripe_secret_encrypted:
+        gateways.append({"id": "stripe", "name": "Stripe", "publishable_key": config.stripe_publishable_key})
+    return Response({"currency": config.store_currency, "prices": prices, "products": products, "gateways": gateways, "payment_mode": config.payment_mode})
 
 
 class OrderListView(generics.ListAPIView):
@@ -377,7 +389,7 @@ class OrderListView(generics.ListAPIView):
 
     def list(self, request, *args, **kwargs):
         orders = request.user.orders.all().order_by("-created_at")
-        result = [{"id": order.pk, "items": order.items_json, "total_amount": str(order.total_amount),
+        result = [{"id": order.pk, "items": order.items_json, "total_amount": str(order.total_amount), "currency": order.currency,
                    "status": order.status, "payment_status": order.payment_status,
                    "shipping_address": order.shipping_address, "created_at": order.created_at.isoformat()}
                   for order in orders]
@@ -389,7 +401,8 @@ class OrderListView(generics.ListAPIView):
 @api_view(["POST"])
 @permission_classes([permissions.IsAuthenticated])
 def create_order(request):
-    items = request_data(request).get("items")
+    payload = request_data(request)
+    items = payload.get("items")
     if isinstance(items, str):
         try:
             items = json.loads(items)
@@ -397,24 +410,85 @@ def create_order(request):
             items = None
     if not isinstance(items, list) or not items:
         return Response({"success": False, "message": "Your order must contain at least one item."}, status=status.HTTP_400_BAD_REQUEST)
+    details = payload.get("checkout_details")
+    if not isinstance(details, dict):
+        return Response({"success": False, "message": "Add the storyteller and delivery details before saving your order."}, status=status.HTTP_400_BAD_REQUEST)
+    recipient = details.get("recipient", {})
+    address_data = details.get("address", {})
+    if not isinstance(recipient, dict) or not isinstance(address_data, dict):
+        return Response({"success": False, "message": "Check the recipient and shipping details."}, status=status.HTTP_400_BAD_REQUEST)
+
+    def clean_checkout_value(value, max_length):
+        return value.strip()[:max_length] if isinstance(value, str) else ""
+
+    storyteller = clean_checkout_value(details.get("storyteller"), 20)
+    recipient_info = {
+        "first_name": clean_checkout_value(recipient.get("first_name"), 100),
+        "last_name": clean_checkout_value(recipient.get("last_name"), 100),
+        "email": clean_checkout_value(recipient.get("email"), 254).lower(),
+        "phone": clean_checkout_value(recipient.get("phone"), 32),
+    }
+    shipping = {
+        "address_line_1": clean_checkout_value(address_data.get("address_line_1"), 255),
+        "address_line_2": clean_checkout_value(address_data.get("address_line_2"), 255),
+        "city": clean_checkout_value(address_data.get("city"), 120),
+        "state_region": clean_checkout_value(address_data.get("state_region"), 120),
+        "postal_code": clean_checkout_value(address_data.get("postal_code"), 24),
+        "country": clean_checkout_value(address_data.get("country"), 120),
+    }
+    if storyteller not in ("self", "loved_one") or not all((recipient_info["first_name"], recipient_info["last_name"], recipient_info["email"], shipping["address_line_1"], shipping["city"], shipping["postal_code"], shipping["country"])):
+        return Response({"success": False, "message": "Complete the required recipient and delivery fields."}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        validate_email(recipient_info["email"])
+    except ValidationError:
+        return Response({"success": False, "message": "Enter a valid recipient email address."}, status=status.HTTP_400_BAD_REQUEST)
+    delivery_date = clean_checkout_value(details.get("delivery_date"), 10)
+    if delivery_date:
+        try:
+            requested_date = date.fromisoformat(delivery_date)
+        except ValueError:
+            return Response({"success": False, "message": "Choose a valid requested delivery date."}, status=status.HTTP_400_BAD_REQUEST)
+        if requested_date < timezone.localdate():
+            return Response({"success": False, "message": "The requested delivery date cannot be in the past."}, status=status.HTTP_400_BAD_REQUEST)
+
+    config = DeveloperSettings.current()
+    product_catalog = {product.name: product for product in Product.objects.filter(is_active=True)}
     normalized, total = [], Decimal("0.00")
     try:
         for item in items:
             title, quantity = str(item.get("title", "")), int(item.get("qty", 0))
-            if title not in PRODUCT_PRICES or quantity < 1 or quantity > 10:
+            if title not in product_catalog or quantity < 1 or quantity > 10:
                 raise ValueError
-            price = PRODUCT_PRICES[title]
+            price = product_catalog[title].price
             normalized.append({"title": title, "price": str(price), "qty": quantity})
             total += price * quantity
     except (AttributeError, TypeError, ValueError):
         return Response({"success": False, "message": "One or more cart items are invalid. Refresh and try again."}, status=status.HTTP_400_BAD_REQUEST)
-    profile_record, _ = UserProfile.objects.get_or_create(user=request.user)
-    address = {key: getattr(profile_record, key) for key in ("address_line_1", "address_line_2", "city", "state_region", "postal_code", "country")}
+
+    promo_code = clean_checkout_value(payload.get("promo_code"), 80).upper()
+    if promo_code and promo_code != "HOLIDAY15":
+        return Response({"success": False, "message": "That promo code is not valid."}, status=status.HTTP_400_BAD_REQUEST)
+    has_eligible_book = any(product_catalog[item["title"]].category in (Product.Category.LIFE_STORY, Product.Category.BABY_BOOK) for item in normalized)
+    if promo_code and not has_eligible_book:
+        return Response({"success": False, "message": "HOLIDAY15 applies to a Life Story Book or Baby Book."}, status=status.HTTP_400_BAD_REQUEST)
+    if promo_code:
+        discount = min(Decimal("15.00"), total)
+        normalized.append({"title": "HOLIDAY15 discount", "price": str(-discount), "qty": 1, "type": "discount"})
+        total -= discount
+
+    shipping_address = {
+        "storyteller": storyteller,
+        "recipient": recipient_info,
+        **shipping,
+        "gift_from": clean_checkout_value(details.get("gift_from"), 150),
+        "gift_message": clean_checkout_value(details.get("gift_message"), 500),
+        "delivery_date": delivery_date,
+    }
     order = Order.objects.create(user=request.user, customer_email=request.user.email, items_json=normalized,
-        total_amount=total, shipping_address=address,
-        promo_code=str(request_data(request).get("promo_code", "")).strip()[:80],
+        total_amount=total, currency=config.store_currency, shipping_address=shipping_address,
+        promo_code=promo_code,
         status=Order.Status.PENDING, payment_status="not_configured")
     return Response({"success": True,
-        "message": "Order saved. Payments are not connected yet, so you have not been charged.",
+        "message": "Order saved. Choose a configured payment method to continue.",
         "order_id": order.pk, "status": order.status, "payment_status": order.payment_status},
         status=status.HTTP_201_CREATED)

@@ -5,19 +5,40 @@
   const api = window.MOMENTO_API_BASE_URL || "http://127.0.0.1:8000/api";
   const token = localStorage.getItem("momento_token");
   const list = document.getElementById("orderList");
-  if (new URLSearchParams(location.search).has("new")) document.getElementById("orderNotice").hidden = false;
+  const query = new URLSearchParams(location.search);
+  if (query.has("new")) { document.getElementById("orderNotice").hidden = false; document.getElementById("orderNotice").textContent = "Your order has been saved. Payment status appears below."; }
   if (!token) { location.replace("login.html" + String.fromCharCode(63) + "next=orders.html"); return; }
   function escapeHtml(value) { return String(value || "").replace(/[&<>"']/g, function (c) { return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]; }); }
   function prettyStatus(value) { return String(value || "").replaceAll("_", " "); }
-  fetch(api + "/orders/", { headers: { Authorization: "Token " + token }, cache: "no-store" }).then(async function (response) {
+  async function confirmStripe() {
+    if (query.get("payment") !== "success" || !query.get("session_id")) return;
+    document.getElementById("orderNotice").hidden = false;
+    document.getElementById("orderNotice").textContent = "Confirming your payment securely…";
+    const response = await fetch(api + "/payments/stripe/confirm/", { method: "POST", headers: { Authorization: "Token " + token, "Content-Type": "application/json" }, body: JSON.stringify({ session_id: query.get("session_id") }) });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message || "Payment is not confirmed yet. Refresh your orders shortly.");
+    document.getElementById("orderNotice").textContent = "Payment confirmed. Thank you for your order.";
+  }
+  confirmStripe().then(function () { return fetch(api + "/orders/", { headers: { Authorization: "Token " + token }, cache: "no-store" }); }).then(async function (response) {
     const orders = await response.json(); if (!response.ok) throw new Error(orders.detail || "Could not load your orders.");
     if (!orders.length) { list.innerHTML = '<div class="empty-state"><span class="empty-state-mark">M</span><h2>No orders yet</h2><p>Your keepsake orders will appear here.</p><a class="btn btn-primary" href="life-story-book.html">Explore the collection</a></div>'; return; }
     list.innerHTML = orders.map(function (order) {
-      const items = order.items.map(function (item) { const line = Number(item.price) * Number(item.qty); return '<li><span>' + escapeHtml(item.title) + ' x ' + Number(item.qty) + '</span><span>$' + line.toFixed(2) + '</span></li>'; }).join("");
+      const formatMoney = function (amount) { return new Intl.NumberFormat(undefined, { style: "currency", currency: order.currency || "INR" }).format(amount); };
+      const items = order.items.map(function (item) { const line = Number(item.price) * Number(item.qty); const amount = item.type === "discount" || line < 0 ? "-" + formatMoney(Math.abs(line)) : formatMoney(line); return '<li><span>' + escapeHtml(item.title) + (item.type === "discount" ? "" : " x " + Number(item.qty)) + '</span><span>' + amount + '</span></li>'; }).join("");
+      const delivery = order.shipping_address || {}, recipient = delivery.recipient || {};
+      const recipientName = [recipient.first_name, recipient.last_name].filter(Boolean).join(" ");
+      const addressLines = [recipientName, recipient.email, recipient.phone,
+        [delivery.address_line_1, delivery.address_line_2].filter(Boolean).join(", "),
+        [delivery.city, delivery.state_region, delivery.postal_code].filter(Boolean).join(", "), delivery.country,
+        delivery.storyteller ? "Storyteller: " + (delivery.storyteller === "loved_one" ? "A loved one" : "You") : "",
+        delivery.gift_from ? "Gift from: " + delivery.gift_from : "",
+        delivery.gift_message ? "Gift message: " + delivery.gift_message : "",
+        delivery.delivery_date ? "Requested date: " + delivery.delivery_date : ""].filter(Boolean);
+      const deliveryDetails = addressLines.length ? '<details class="order-delivery"><summary>Delivery details</summary><p>' + addressLines.map(escapeHtml).join("<br>") + '</p></details>' : "";
       let payment = escapeHtml(order.payment_status);
       let notice = "";
-      if (order.payment_status === "not_configured") { payment = "Not connected yet"; notice = '<p class="field-help">This order is saved but has not been charged. Payment will be enabled when a provider is configured.</p>'; }
-      return '<article class="order-card"><div class="order-card-header"><div><p class="story-entry-date">ORDER #' + Number(order.id) + ' - ' + new Date(order.created_at).toLocaleDateString() + '</p><h2>' + escapeHtml(prettyStatus(order.status)) + '</h2></div><strong class="order-total">$' + Number(order.total_amount).toFixed(2) + '</strong></div><ul class="order-items">' + items + '</ul><div class="order-status-row"><span>Fulfillment: <strong>' + escapeHtml(prettyStatus(order.status)) + '</strong></span><span>Payment: <strong>' + payment + '</strong></span></div>' + notice + '</article>';
+      if (order.payment_status === "not_configured") { payment = "Not connected yet"; notice = '<p class="field-help">This order is saved as pending. No payment was collected.</p>'; }
+      return '<article class="order-card"><div class="order-card-header"><div><p class="story-entry-date">ORDER #' + Number(order.id) + ' - ' + new Date(order.created_at).toLocaleDateString() + '</p><h2>' + escapeHtml(prettyStatus(order.status)) + '</h2></div><strong class="order-total">' + formatMoney(Number(order.total_amount)) + '</strong></div><ul class="order-items">' + items + '</ul>' + deliveryDetails + '<div class="order-status-row"><span>Fulfillment: <strong>' + escapeHtml(prettyStatus(order.status)) + '</strong></span><span>Payment: <strong>' + payment + '</strong></span></div>' + notice + '</article>';
     }).join("");
   }).catch(function (error) { list.textContent = error.message; });
 })();

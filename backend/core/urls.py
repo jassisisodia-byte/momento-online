@@ -1,5 +1,6 @@
 from django.urls import path
 from . import views
+from . import payments
 
 urlpatterns = [
 
@@ -21,4 +22,10 @@ urlpatterns = [
     path("stories/<int:pk>/", views.StoryDetailView.as_view(), name="story-detail"),
     path("orders/", views.OrderListView.as_view(), name="orders-list"),
     path("orders/create/", views.create_order, name="orders-create"),
+    path("store/config/", views.store_config, name="store-config"),
+    path("orders/<int:order_id>/payment/", payments.create_payment, name="payment-create"),
+    path("orders/<int:order_id>/payment/verify/", payments.verify_razorpay_payment, name="payment-verify"),
+    path("payments/stripe/confirm/", payments.confirm_stripe_session, name="stripe-confirm"),
+    path("payments/webhooks/razorpay/", payments.razorpay_webhook, name="razorpay-webhook"),
+    path("payments/webhooks/stripe/", payments.stripe_webhook, name="stripe-webhook"),
  ]

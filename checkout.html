@@ -1,39 +1,122 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><title>Checkout | Momento</title><link rel="stylesheet" href="assets/css/styles.css"/></head>
-<body><div id="site-header-mount"></div><main class="container account-page checkout-page"><header class="account-page-heading"><div><p class="profile-eyebrow">YOUR MOMENTO BAG</p><h1>Review your order</h1><p>Confirm your keepsakes and delivery details.</p></div><a href="orders.html" class="btn btn-outline">Order history</a></header>
-<div class="checkout-grid"><section class="checkout-panel"><h2>Items</h2><div id="checkoutItems"></div><div class="checkout-total"><span>Order total</span><strong id="checkoutTotal">$0.00</strong></div></section><section class="checkout-panel"><h2>Delivery details</h2><div id="checkoutAddress" class="checkout-address">Loading your saved address...</div><a href="profile.html" class="text-action">Edit delivery address</a><div class="payment-notice"><strong>Payment setup is pending</strong><p>You can save this order now. No payment will be collected until a payment provider is connected.</p></div><p id="checkoutFeedback" role="status" aria-live="polite"></p><button id="placeOrderButton" class="btn btn-primary" style="width:100%">Save order</button></section></div></main><div id="site-footer-mount"></div><script src="assets/js/layout.js"></script>
-<script>
-(function () {
-  const api = window.MOMENTO_API_BASE_URL || "http://127.0.0.1:8000/api";
-  const token = localStorage.getItem("momento_token");
-  const cart = JSON.parse(localStorage.getItem("momento_cart") || "[]");
-  const button = document.getElementById("placeOrderButton");
-  const feedback = document.getElementById("checkoutFeedback");
-  if (!token) { location.replace("login.html" + String.fromCharCode(63) + "next=checkout.html"); return; }
-  function escapeHtml(value) { return String(value || "").replace(/[&<>"']/g, function (c) { return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]; }); }
-  if (!cart.length) { document.getElementById("checkoutItems").textContent = "Your shopping bag is empty."; button.disabled = true; }
-  else {
-    let total = 0;
-    document.getElementById("checkoutItems").innerHTML = cart.map(function (item) { const line = Number(item.price || 0) * Number(item.qty || 0); total += line; return '<div class="checkout-item"><span>' + escapeHtml(item.title) + ' <small>x ' + Number(item.qty) + '</small></span><strong>$' + line.toFixed(2) + '</strong></div>'; }).join("");
-    document.getElementById("checkoutTotal").textContent = "$" + total.toFixed(2);
-  }
-  async function loadAddress() {
-    try {
-      const response = await fetch(api + "/auth/profile/", { headers: { Authorization: "Token " + token }, cache: "no-store" });
-      const result = await response.json(); if (!response.ok) throw new Error(result.detail || "Could not load your delivery details.");
-      const user = result.user, parts = [user.name, user.address_line_1, user.address_line_2, [user.city, user.state_region, user.postal_code].filter(Boolean).join(", "), user.country].filter(Boolean), target = document.getElementById("checkoutAddress");
-      if (parts.length) target.innerHTML = parts.map(escapeHtml).join("<br>"); else target.textContent = "Add a delivery address in your profile before continuing.";
-      if (!user.address_line_1 || !user.city || !user.country) button.disabled = true;
-    } catch (error) { document.getElementById("checkoutAddress").textContent = error.message; button.disabled = true; }
-  }
-  button.addEventListener("click", async function () {
-    button.disabled = true; button.textContent = "Saving order..."; feedback.textContent = "";
-    try {
-      const response = await fetch(api + "/orders/create/", { method: "POST", headers: { Authorization: "Token " + token, "Content-Type": "application/json" }, body: JSON.stringify({ items: cart, promo_code: localStorage.getItem("momento_promo_code") || "" }) });
-      const result = await response.json(); if (!response.ok) throw new Error(result.message || result.detail || "Could not save your order.");
-      localStorage.removeItem("momento_cart"); location.href = "orders.html" + String.fromCharCode(63) + "new=" + result.order_id;
-    } catch (error) { feedback.textContent = error.message; feedback.setAttribute("role", "alert"); button.disabled = false; button.textContent = "Save order"; }
-  });
-  loadAddress();
-})();
-</script></body></html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#faf8f5" />
+  <title>Checkout | Momento</title>
+  <link rel="stylesheet" href="assets/css/styles.css" />
+</head>
+<body>
+  <div id="site-header-mount"></div>
+  <main class="checkout-page">
+    <div class="checkout-topline">
+      <a href="life-story-book.html" class="checkout-back-link">&larr; Back to shopping</a>
+      <span class="checkout-secure-label"><span aria-hidden="true">&#128274;</span> Secure checkout</span>
+    </div>
+
+    <header class="checkout-heading">
+      <p class="profile-eyebrow">A KEEPSAKE MADE WITH LOVE</p>
+      <h1>Let&rsquo;s make this book theirs.</h1>
+      <p>Choose who will tell the stories, add delivery details, and make it extra special.</p>
+    </header>
+
+    <nav class="checkout-stepper" aria-label="Checkout steps" id="checkoutStepper">
+      <button type="button" class="checkout-step is-current" data-step-link="1" aria-current="step"><span>1</span><b>Storyteller</b></button>
+      <button type="button" class="checkout-step" data-step-link="2"><span>2</span><b>Delivery</b></button>
+      <button type="button" class="checkout-step" data-step-link="3"><span>3</span><b>Extras</b></button>
+      <button type="button" class="checkout-step" data-step-link="4"><span>4</span><b>Add-ons</b></button>
+      <button type="button" class="checkout-step" data-step-link="5"><span>5</span><b>Review</b></button>
+    </nav>
+    <div class="checkout-progress-track" aria-hidden="true"><span id="checkoutProgressFill"></span></div>
+
+    <div class="checkout-layout">
+      <form id="checkoutForm" class="checkout-main" novalidate>
+        <section class="checkout-stage" data-stage="1" aria-labelledby="storytellerHeading">
+          <p class="checkout-stage-kicker">STEP 1 OF 5</p>
+          <h2 id="storytellerHeading">Who will be telling their story?</h2>
+          <p class="checkout-stage-intro">We&rsquo;ll personalize the experience for the person who&rsquo;ll record the memories.</p>
+          <div class="checkout-choice-list">
+            <label class="checkout-choice-card">
+              <input type="radio" name="storyteller" value="self" required checked />
+              <span class="checkout-choice-copy"><strong>Me</strong><small>I&rsquo;ll receive prompts and record my own memories.</small></span>
+              <span class="checkout-choice-check" aria-hidden="true">&#10003;</span>
+            </label>
+            <label class="checkout-choice-card">
+              <input type="radio" name="storyteller" value="loved_one" required />
+              <span class="checkout-choice-copy"><strong>A loved one</strong><small>I&rsquo;m gifting this book to someone else to tell their story.</small></span>
+              <span class="checkout-choice-check" aria-hidden="true">&#10003;</span>
+            </label>
+          </div>
+          <div class="checkout-reassurance"><span aria-hidden="true">&#9825;</span><p>You can share the storytelling experience with family after checkout.</p></div>
+        </section>
+
+        <section class="checkout-stage" data-stage="2" aria-labelledby="deliveryHeading" hidden>
+          <p class="checkout-stage-kicker">STEP 2 OF 5</p>
+          <h2 id="deliveryHeading">Where should we send your keepsake?</h2>
+          <p class="checkout-stage-intro" id="deliveryIntro">Add the recipient and shipping information for this order.</p>
+          <div class="checkout-form-grid">
+            <div class="checkout-field"><label for="recipientFirstName">Recipient first name</label><input id="recipientFirstName" name="first_name" autocomplete="given-name" maxlength="100" required /></div>
+            <div class="checkout-field"><label for="recipientLastName">Recipient last name</label><input id="recipientLastName" name="last_name" autocomplete="family-name" maxlength="100" required /></div>
+            <div class="checkout-field checkout-span-two"><label for="recipientEmail">Recipient email</label><input id="recipientEmail" name="email" type="email" autocomplete="email" maxlength="254" required /><small>We&rsquo;ll use this to set up the digital storytelling experience.</small></div>
+            <div class="checkout-field checkout-span-two"><label for="recipientPhone">Phone number <span>Optional</span></label><input id="recipientPhone" name="phone" type="tel" autocomplete="tel" maxlength="32" /></div>
+            <div class="checkout-field checkout-span-two"><label for="shippingAddress1">Address line 1</label><input id="shippingAddress1" name="address_line_1" autocomplete="address-line1" maxlength="255" required /></div>
+            <div class="checkout-field checkout-span-two"><label for="shippingAddress2">Address line 2 <span>Optional</span></label><input id="shippingAddress2" name="address_line_2" autocomplete="address-line2" maxlength="255" /></div>
+            <div class="checkout-field"><label for="shippingCity">City</label><input id="shippingCity" name="city" autocomplete="address-level2" maxlength="120" required /></div>
+            <div class="checkout-field"><label for="shippingRegion">State or region <span>Optional</span></label><input id="shippingRegion" name="state_region" autocomplete="address-level1" maxlength="120" /></div>
+            <div class="checkout-field"><label for="shippingPostal">ZIP or postal code</label><input id="shippingPostal" name="postal_code" autocomplete="postal-code" maxlength="24" required /></div>
+            <div class="checkout-field"><label for="shippingCountry">Country</label><select id="shippingCountry" name="country" autocomplete="country-name" required><option value="">Choose a country</option><option>United States</option><option>Canada</option><option>United Kingdom</option><option>India</option><option>Australia</option><option>Other</option></select></div>
+            <div class="checkout-field checkout-span-two"><label for="giftFrom">Gift is from <span>Optional</span></label><input id="giftFrom" name="gift_from" maxlength="150" placeholder="Your name or family name" /></div>
+            <div class="checkout-field checkout-span-two"><label for="giftMessage">Add a personal message <span>Optional</span></label><textarea id="giftMessage" name="gift_message" rows="3" maxlength="500" placeholder="Write a short note to include with the gift."></textarea><small><span id="giftMessageCount">0</span>/500 characters</small></div>
+            <div class="checkout-field checkout-span-two"><label for="deliveryDate">Requested delivery date <span>Optional</span></label><input id="deliveryDate" name="delivery_date" type="date" /><small>We&rsquo;ll save your preference with the order. Shipping time depends on the product.</small></div>
+          </div>
+        </section>
+
+        <section class="checkout-stage" data-stage="3" aria-labelledby="extrasHeading" hidden>
+          <p class="checkout-stage-kicker">STEP 3 OF 5</p>
+          <h2 id="extrasHeading">Make room for more memories.</h2>
+          <p class="checkout-stage-intro">Add a little something that helps the stories live on with everyone.</p>
+          <div id="checkoutExtrasCatalog" class="checkout-extras-catalog"><p>Loading extras…</p></div>
+        </section>
+
+        <section class="checkout-stage" data-stage="4" aria-labelledby="addonsHeading" hidden>
+          <p class="checkout-stage-kicker">STEP 4 OF 5</p>
+          <h2 id="addonsHeading">Need a little help getting started?</h2>
+          <p class="checkout-stage-intro">Choose an optional service to make recording easier for your storyteller.</p>
+          <div id="checkoutServicesCatalog" class="checkout-extras-catalog"><p>Loading optional services…</p></div>
+          <p class="checkout-addon-note">This add-on will be included in your saved order. We&rsquo;ll contact you with service details after payment is available.</p>
+        </section>
+
+        <section class="checkout-stage" data-stage="5" aria-labelledby="reviewHeading" hidden>
+          <p class="checkout-stage-kicker">STEP 5 OF 5</p>
+          <h2 id="reviewHeading">Review your order.</h2>
+          <p class="checkout-stage-intro">Check the details below before saving your order.</p>
+          <div class="checkout-review-block"><div class="checkout-review-title"><h3>Storyteller</h3><button type="button" class="text-action" data-edit-step="1">Edit</button></div><p id="reviewStoryteller"></p></div>
+          <div class="checkout-review-block"><div class="checkout-review-title"><h3>Delivery details</h3><button type="button" class="text-action" data-edit-step="2">Edit</button></div><p id="reviewDelivery"></p></div>
+          <div class="checkout-review-block"><div class="checkout-review-title"><h3>Extras and add-ons</h3><button type="button" class="text-action" data-edit-step="3">Edit</button></div><p id="reviewExtras"></p></div>
+          <div class="checkout-promo-box"><label for="promoCode">Promo code</label><div class="checkout-promo-row"><input id="promoCode" type="text" autocomplete="off" maxlength="80" placeholder="Enter code" /><button type="button" id="applyPromoButton" class="btn btn-outline">Apply</button></div><p id="promoFeedback" role="status" aria-live="polite"></p></div>
+          <div class="checkout-payment-notice"><strong>Secure payment</strong><p id="paymentHelpText">Payment options configured by Momento will appear here.</p><div id="paymentMethods" class="checkout-payment-methods"></div></div>
+        </section>
+
+        <div class="checkout-feedback" id="checkoutFeedback" role="status" aria-live="polite"></div>
+        <div class="checkout-navigation">
+          <button type="button" id="checkoutBackButton" class="btn btn-outline" hidden>Back</button>
+          <a href="life-story-book.html" id="checkoutContinueShopping" class="checkout-continue-link">Continue shopping</a>
+          <button type="button" id="checkoutNextButton" class="btn btn-primary">Continue</button>
+        </div>
+      </form>
+
+      <aside class="checkout-summary" aria-labelledby="summaryHeading">
+        <div class="checkout-summary-top"><div class="checkout-book-illustration" aria-hidden="true"><span>M</span></div><div><p class="profile-eyebrow">YOUR MOMENTO BAG</p><h2 id="summaryHeading">Your order</h2></div></div>
+        <div id="checkoutSummaryItems" class="checkout-summary-items"></div>
+        <div class="checkout-summary-totals"><div><span>Subtotal</span><strong id="checkoutSubtotal">₹0.00</strong></div><div id="checkoutDiscountRow" hidden><span>Promo savings</span><strong id="checkoutDiscount">-₹0.00</strong></div><div class="checkout-grand-total"><span>Total</span><strong id="checkoutTotal">₹0.00</strong></div></div>
+        <div class="checkout-trust-card"><strong>Your keepsake includes</strong><ul><li>Guided prompts for sharing memories</li><li>Space for the photos that matter</li><li>Access to your saved stories</li></ul></div>
+        <p class="checkout-summary-footnote" id="checkoutCurrencyNote">Currency and prices are set by Momento.</p>
+      </aside>
+    </div>
+  </main>
+  <div id="site-footer-mount"></div>
+  <script src="assets/js/layout.js"></script>
+  <script src="assets/js/checkout.js"></script>
+</body>
+</html>

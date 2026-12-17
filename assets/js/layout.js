@@ -10,16 +10,18 @@
   // After deploying the Django API, put its URL here (for example:
   // https://momento-api.onrender.com/api). Local and LAN development keep
   // using port 8000 until this is set.
-  
   const DEPLOYED_API_BASE_URL = "https://momento-api-tyfh.onrender.com/api";
-  const API_BASE_URL = window.MOMENTO_API_BASE_URL || DEPLOYED_API_BASE_URL || `${window.location.protocol}//${defaultApiHost}:8000/api`;
+  const LOCAL_API_BASE_URL = `${window.location.protocol}//${defaultApiHost}:8000/api`;
+  const API_BASE_URL = window.MOMENTO_API_BASE_URL || (isPrivateLanHost ? LOCAL_API_BASE_URL : DEPLOYED_API_BASE_URL);
   window.MOMENTO_API_BASE_URL = API_BASE_URL;
   window.MOMENTO_API_BASE_URL_VALUE = API_BASE_URL;
+  window.MOMENTO_STORE_CONFIG = { currency: "INR", prices: {} };
+  const formatStoreMoney = (amount) => new Intl.NumberFormat(undefined, { style: "currency", currency: window.MOMENTO_STORE_CONFIG.currency || "INR" }).format(Number(amount || 0));
   const currentPage = window.location.pathname.split("/").pop() || "index.html";
 
   const HEADER_HTML = `
     <div class="announcement-bar">
-      Save $15 OFF your first keepsake book with code <span class="code" onclick="navigator.clipboard?.writeText('HOLIDAY15'); alert('Promo code HOLIDAY15 copied!');">HOLIDAY15</span>
+      Save <span data-momento-promo-value>₹15</span> OFF your first keepsake book with code <span class="code" onclick="navigator.clipboard?.writeText('HOLIDAY15'); alert('Promo code HOLIDAY15 copied!');">HOLIDAY15</span>
     </div>
     <header class="site-header">
       <div class="container header-inner">
@@ -140,7 +142,7 @@
     </footer>
 
     <div class="floating-promo" id="floatingPromo">
-      <span>Get $15 Off — Code HOLIDAY15</span>
+      <span>Get <span data-momento-promo-value>₹15</span> Off — Code HOLIDAY15</span>
       <button onclick="document.getElementById('floatingPromo').style.display='none'" aria-label="Dismiss">&times;</button>
     </div>
 
@@ -222,6 +224,7 @@
   }
 
   window.addToCart = function (title, price) {
+    price = Number(window.MOMENTO_STORE_CONFIG.prices?.[title] || price);
     const cart = getCart();
     const existing = cart.find((i) => i.title === title);
     if (existing) {
@@ -259,7 +262,7 @@
     const totalQty = cart.reduce((acc, item) => acc + item.qty, 0);
     const totalPrice = cart.reduce((acc, item) => acc + item.price * item.qty, 0);
     countEl.textContent = totalQty;
-    totalEl.textContent = `$${totalPrice.toFixed(2)}`;
+    totalEl.textContent = formatStoreMoney(totalPrice);
 
     if (!cart.length) {
       listEl.innerHTML = `<p style="color:var(--text-muted);text-align:center;margin-top:40px;">Your keepsake bag is empty.</p>`;
@@ -272,7 +275,7 @@
       <div class="cart-item">
         <div>
           <strong>${escapeHTML(item.title)}</strong>
-          <div style="font-size:0.85rem;color:var(--text-muted);">$${Number(item.price).toFixed(2)} &times; ${Number(item.qty)}</div>
+          <div style="font-size:0.85rem;color:var(--text-muted);">${formatStoreMoney(window.MOMENTO_STORE_CONFIG.prices?.[item.title] || item.price)} &times; ${Number(item.qty)}</div>
         </div>
         <button onclick="window.removeFromCart(${idx})" style="background:none;border:none;color:var(--burgundy);cursor:pointer;font-size:0.85rem;">Remove</button>
       </div>
@@ -281,6 +284,26 @@
       .join("");
   }
   renderCart();
+  fetch(`${API_BASE_URL}/store/config/`, { cache: "no-store" }).then((response) => response.ok ? response.json() : null).then((config) => {
+    if (!config) return;
+    window.MOMENTO_STORE_CONFIG = config;
+    const cart = getCart().map((item) => ({ ...item, price: Number(config.prices?.[item.title] || item.price) }));
+    saveCart(cart);
+    document.querySelectorAll("[data-momento-product-price]").forEach((element) => {
+      const title = element.dataset.momentoProductPrice;
+      const price = config.prices?.[title];
+      if (price != null) element.textContent = formatStoreMoney(price);
+    });
+    document.querySelectorAll(".product-price s").forEach((element) => { element.hidden = config.currency !== "USD"; });
+    document.querySelectorAll("[data-momento-promo-value]").forEach((element) => { element.textContent = formatStoreMoney(15); });
+    document.querySelectorAll("[data-momento-product-button]").forEach((element) => {
+      const title = element.dataset.momentoProductButton;
+      const price = config.prices?.[title];
+      if (price != null && title.includes("Life Story Book")) element.innerHTML = `Add to Bag &mdash; ${formatStoreMoney(price)}`;
+      if (price != null && title.includes("Baby Book")) element.innerHTML = `Add to Bag &mdash; ${formatStoreMoney(price)}`;
+    });
+    renderCart();
+  }).catch(() => {});
 
   document.getElementById("openCartBtn")?.addEventListener("click", () => {
     document.getElementById("cartDrawer")?.classList.add("open");

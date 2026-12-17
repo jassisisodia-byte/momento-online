@@ -45,7 +45,7 @@ python manage.py loaddata sqlite-data.json
 
 Keep `sqlite-data.json` private because it contains account data, and delete it when the import is complete. Create a new superuser with `python manage.py createsuperuser` if you did not import an existing superuser.
 
-Open `http://127.0.0.1:8000/` for the backend status page, `http://127.0.0.1:8000/admin/` for the admin, and `http://127.0.0.1:8000/api/` for the API endpoint list (contact, newsletter, auth/register, auth/login, auth/logout, auth/profile, auth/verify-email, auth/password-reset, auth/data-export, auth/account, stories, orders). The frontend defaults to `http://127.0.0.1:8000/api`; serve the site from `http://127.0.0.1:5500` for local API calls.
+Open `http://127.0.0.1:8000/` for the backend status page, `http://127.0.0.1:8000/admin/` for the admin, and `http://127.0.0.1:8000/api/` for the API endpoint list. The frontend defaults to `http://127.0.0.1:8000/api`; serve the site from `http://127.0.0.1:5500` for local API calls.
 
 Set `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, and `DJANGO_ALLOWED_HOSTS` in a `.env` file before deployment. The allowed CORS origins in `momento_backend/settings.py` include the local static servers and Momento GitHub Pages origin. Configure the deployed Django host's `ALLOWED_HOSTS`, HTTPS, and production database before going live.
 
@@ -63,7 +63,10 @@ For deployment, set a strong `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=false`, and `DJA
 - Password reset emails use Django's single-use reset token. In local development, verification and reset emails appear in the `runserver` terminal. Copy the link into your browser. Set SMTP environment variables from `.env.example` to send real email.
 - Authenticated users can record or upload stories, edit/delete them, and see their order history at `dashboard.html` and `orders.html`. The browser recorder requires microphone permission and a secure browser context (localhost is allowed).
 - Account export downloads a JSON copy. Account deletion removes profile, stories, media, contact messages, and newsletter subscription, and anonymizes retained order records.
-- Checkout currently creates a saved pending order with server-validated catalog prices. **No money is collected** until a payment provider is selected and configured. The current supported product prices are defined in `core/views.py`.
+- Checkout uses backend-configured currency and an Admin-managed product catalog. The initial catalog is seeded with the existing products and prices. Add or hide products in `/admin/` → Products; the storefront collections and checkout update from the active catalog. Set display currency in `/developer/` (prices do not convert automatically when currency changes).
+- Razorpay Standard Checkout and Stripe Checkout can both be enabled, either individually or together, in `/developer/`. Use test credentials and leave **Test mode** selected while developing. Secrets are encrypted using `MOMENTO_CREDENTIALS_KEY`; set this to a persistent, private value before production, and back it up securely.
+- Payment is confirmed on the backend. Razorpay's callback signature and captured payment amount/status are checked; Stripe's hosted session is retrieved from Stripe and checked, and both webhook endpoints verify their provider signatures. Configure webhooks to `https://YOUR-API/api/payments/webhooks/razorpay/` and `https://YOUR-API/api/payments/webhooks/stripe/` respectively. Set `MOMENTO_FRONTEND_URL` to the exact GitHub Pages site base URL (include `/momento-website-github-pages` if the repository site uses that project path) so Stripe returns to the correct orders page.
+- Payment endpoints: `GET /api/store/config/`, `POST /api/orders/<id>/payment/`, `POST /api/orders/<id>/payment/verify/` (Razorpay), `POST /api/payments/stripe/confirm/`; provider callbacks are under `/api/payments/webhooks/`.
 
 Apply the new schema with `python manage.py migrate`. For local email testing, keep `MOMENTO_FRONTEND_URL=http://127.0.0.1:5500` and run the static site on port 5500.
 
@@ -74,6 +77,12 @@ Sign in at `/admin/` as a Django superuser, then open `/developer/` or use the D
 The panel stores company name/domain/support email and can configure Gmail SMTP. For Gmail, use the Gmail address as both sender and SMTP username and enter a Google App Password, not the normal account password. App Passwords require 2-Step Verification on the Google account. Save settings and send a test email before enabling account email delivery. Once enabled, verification and password-reset emails send through Gmail instead of printing in the terminal.
 
 SMTP credentials are encrypted in the database. In production set a persistent `MOMENTO_CREDENTIALS_KEY` in `.env` (generate with the command shown in `.env.example`) and back it up securely; changing that key requires re-entering the App Password. Do not commit `.env`.
+
+## Shop payments and INR
+
+Run `python manage.py migrate` after updating. Sign in as a Django superuser and open `/admin/` → Products to add, edit, reorder, or hide products. Use the product category to choose its storefront collection or checkout extras/services. In `/developer/`, set store currency; edit each product's actual amount in Products because currency changes do not perform exchange-rate conversion. Add Razorpay test Key ID/Secret and a webhook secret, and/or Stripe test publishable/secret keys and webhook signing secret. Enable the provider checkbox only after all credentials are entered, then save. If both providers are enabled, checkout lets the customer select either one. Keys with a mode prefix that does not match the selected Test/Live setting are rejected. Live mode can collect real charges; do not switch until you have reviewed prices, shipping, returns/refunds, and provider account setup.
+
+Stripe hosted checkout requires `MOMENTO_FRONTEND_URL` to be the GitHub Pages site URL, not the API URL. The Render Blueprint currently supplies the organization root; for a project site, update it to `https://jassisisodia-byte.github.io/momento-website-github-pages` in the Render service environment. Configure the provider webhook URLs above and copy each provider's webhook signing secret into the panel. Use the provider's test dashboard credentials for local trials. Do not paste secret keys into chat or commit them to GitHub.
 
 ## Open the local site on a phone
 

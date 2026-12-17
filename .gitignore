@@ -1,0 +1,16 @@
+# Local Django environment and secrets
+backend/.env
+backend/.venv/
+backend/db.sqlite3
+backend/media/
+backend/staticfiles/
+
+# Python-generated files
+__pycache__/
+*.py[cod]
+*.log
+
+# Local tooling
+.vscode/
+.idea/
+.DS_Store
